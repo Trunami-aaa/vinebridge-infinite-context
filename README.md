@@ -45,6 +45,39 @@ prompt 和工作流都是**劝告**。模型可以不读、读了一半、照做
 
 ---
 
+## 选模：这一轮用谁、想多深（v0.5.0）
+
+**在控制台「路由」页打开，也可以全交给 AI 改。**
+
+配置分三层，全部可自定义：
+
+| 层 | 是什么 | 字段举例 |
+|---|---|---|
+| `providers` | 供应商（OpenAI 兼容端点） | `id` `name` `base_url` `api_key` `enabled` `timeout` |
+| `model_catalog` | 模型库：一个模型一条 | `intelligence`（智能指数）`cost_in` `cost_out` `context` `caps`（能力）`thinking`（档位） |
+| `router` | 选模策略 | `analyzer.model`（分析用模型）`weights` `budget_usd` `default_model` `default_thinking` `prompt_extra` |
+
+**每一轮，路由发生在这三步：**
+
+1. **清点候选**：模型库里 `enabled`、且其供应商 `enabled` 并有 key 的模型（上限 `max_candidates`）。
+2. **分析**：把「你这句话 + 上一条回复 + 技能/记忆摘要 + 本轮信号（图/音频/视频/有没有工具）+ 候选清单（智能指数、$/1M、能力、档位）+ 预算」交给**分析用模型**（`router.analyzer.model`，默认 `deepseek-flash`）。它只回一行 JSON：
+   `{"model":"…","thinking":"high","need":["speech"],"why":"…"}`
+3. **校验**：id 必须在候选里；信号要的模态必须真具备（带音频 → 必须有 `speech`）；档位不在该模型 `thinking.levels` 里就退到默认档。分析失败或答案不合法 → 按 `router.weights`（智能指数/成本/能力）算分兜底。
+
+选中后，蔓桥把上游请求体的 `model` 换成它，并把该档位的 `thinking.payloads[level]` 贴到请求体上；上游若 4xx 不认这个参数，会**自动去掉再试一次**。同一个逻辑轮（user 指纹相同）复用上一次的路由，不会每跑一次工具就再分析一遍。
+
+**判断依据就三样，缺一不可：**
+
+- **智能指数** —— Artificial Analysis Intelligence Index v5.1.1（0~70）
+- **实际成本** —— $/1M 输入、$/1M 输出（拿它算这一轮的大概花销）
+- **能力** —— 文本 / 图像 / 音频 / 视频 / 工具 / 长上下文；这些数从 [Artificial Analysis](https://artificialanalysis.ai/leaderboards/models) 的模型页抓（**2026-12-27**），整张表与来源链接在 [`docs/models.md`](docs/models.md)。
+
+> `thinking.payloads` 默认是 OpenAI 兼容的 `{"reasoning_effort": "low|medium|high|xhigh|max"}`。各家真实字段不一样（Anthropic 的 budget_tokens、Gemini 的 thinkingBudget…），在控制台里改 JSON 即可。`deepseek-flash` 这些聚合站别名按同族 DeepSeek 资料估，note 里写明了。
+
+**没给别的供应商填 key 时，候选只有你手里那几个 DeepSeek 模型——路由照样在选（省/贵、档位）；给 OpenAI / Anthropic / Google 的 provider 填上 key 并启用，它们才会进候选。**
+
+---
+
 ## 你可以自己接流程
 
 这是最想让人看见的部分：**流程不是写死的，是一串可插拔的钩子。**
@@ -189,6 +222,8 @@ bash status.sh                        # 看 pid / health / 最近 trace
 
 start.sh 会自己找 python3（PATH → /usr/bin → /usr/local/bin → termux → /system/bin），找不到就明确告诉你试过哪些路径，而不是静默地起不来。起完会等健康检查通过才返回，失败时把 stderr 和端口占用都打出来。
 
+`start.sh` 现在还会拉起 `guard.sh` 守护：harness 掉了 4~5 秒内自动拉起；health 连续 4 次不通就重启。`stop.sh` 会先放 `logs/guard.stop` 请 guard 退出，所以手动停了不会自己回来。桌面上双击 `启动蔓桥.sh` 也行（等价 `bash start.sh`）。
+
 然后把客户端 API Base 改成 `http://127.0.0.1:8787/v1`。
 
 **第一次请先用 `mode: "record"`**：透明代理，请求原样进出，只录请求体。跑一轮去看 `logs/raw/`，你会看到客户端到底发了什么。正常了再改 `assisted`。
@@ -205,7 +240,7 @@ http://127.0.0.1:8787/console
 
 单文件，也能直接双击打开。状态、上游、判据开关、根段增删、所有参数、试梳、日志。
 
-配色：灰白石墨 + 浅蓝（`#F4F5F7` / `#1C1E21` / `#4A90D9`），五个页签：桥 / 上游 / 判据 / 根段 / 桥记。每个按钮按下都有回音。
+配色：**白底 + 墨黑 + 蓝**（`#f4f6fb` / `#0f1b33` / `#2563eb`），六个页签：桥 / **路由** / 判据 / 根段 / 桥规 / 桥记。卡片有浮起，按钮按下有回弹。
 
 **上游也在里面改**：base URL、API Key（写入后只显示 `sk-…abcd`、留空不覆盖）、模型名、探用模型、校用模型、超时。旁边一个「试一下通不通」，直接打一个 `ping` 到上游，把状态码和毫秒数贴在页面上。模型库可以「去问上游」，列表直接勾选挂上或摘掉。
 
@@ -218,6 +253,16 @@ POST /_harness/config   {"path":"server.models","value":["模型名"]}
 POST /_harness/ping     {"model":"模型名"}
 POST /_harness/models   {"action":"enable","model":"模型名"}
 GET  /_harness/models?refresh=1
+```
+
+**模型路由也是同一套接口：**
+
+```
+POST /_harness/provider    {"action":"upsert","provider":{"id":"openai","name":"OpenAI","base_url":"https://api.openai.com/v1","api_key":"sk-…","enabled":true}}
+POST /_harness/provider    {"action":"probe","id":"openai"}
+POST /_harness/modelcatalog {"action":"upsert","model":{"id":"…","intelligence":61.5,"cost_in":8,"cost_out":40,…}}
+POST /_harness/router      {"enabled":true,"weights":{"iq":0.55,"cost":0.30},"analyzer":{"model":"deepseek-flash"}}
+POST /_harness/router/test {"text":"帮我把这段录音整理成纪要"}
 ```
 
 ---
@@ -241,6 +286,8 @@ prompt 2146  hit 1664  miss 482
 4. **校只在长文触发**（默认 800 字以上）
 5. **客户端必须能改 API Base URL**
 6. **默认记忆后端要另一个项目的 CLI**，可以不用
+7. **模型库的智能指数/价格是 2026-12-27 从 Artificial Analysis 抓的**，会过时；以你供应商的账单为准
+8. **跨供应商只验证了配置与选模逻辑**；各家的 `thinking` 字段和 API 兼容层可能还要在 `thinking.payloads` 里改一下
 
 ---
 
