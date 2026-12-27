@@ -1,9 +1,10 @@
 {
-  "name": "vinebridge",
   "server": {
     "host": "0.0.0.0",
     "port": 8787,
-    "models": ["your-model-name"]
+    "models": [
+      "auto"
+    ]
   },
   "upstream": {
     "base_url": "https://api.openai.com/v1",
@@ -14,22 +15,28 @@
     "mode": "record",
     "history_turns": 12,
     "recall_char_budget": 1400,
-    "recall_min_score": 0.35,
-    "recall_hops": 2,
+    "recall_min_score": 0.1,
+    "recall_hops": 5,
     "recall_k": 6,
     "recall_max_queries": 3,
     "stream_chunk": 12,
-    "stream_delay": 0.015,
-    "max_msg_chars": 12000,
+    "max_msg_chars": 1000000,
+    "block_tools": [
+      "query_memory",
+      "get_memory_by_title"
+    ],
     "fill_reasoning": true,
-    "block_tools": ["query_memory", "get_memory_by_title"],
+    "stream_delay": 0.015,
     "luyi_tool": true,
     "luyi_k": 6,
-    "luyi_hops": 2,
+    "luyi_hops": 4,
     "luyi_budget": 1200,
-    "luyi_min_score": 0.2,
+    "luyi_min_score": 0.1,
     "auto_ingest": true,
-    "auto_ingest_chars": 2000
+    "auto_ingest_chars": 2000,
+    "reuse_turn": true,
+    "recall_drop_questions": true,
+    "recall_rel_score": 0.0
   },
   "plan": {
     "enabled": true,
@@ -42,7 +49,9 @@
     "min_chars": 800,
     "skip_code": true,
     "max_skills_chars": 4000,
-    "skills": ["skills/tone.md"],
+    "skills": [
+      "skills/tone.md"
+    ],
     "skill_states": {}
   },
   "longterm": {
@@ -50,14 +59,1501 @@
     "limit": 60,
     "max_chars": 2600,
     "ttl_seconds": 600,
-    "kinds_exclude": ["note"],
+    "kinds_exclude": [
+      "note"
+    ],
     "skills": [],
     "skill_chars": 1200
   },
-  "memory_luyi": {
-    "mem_dir": "./memanvil",
-    "timeout": 25
+  "plugins": [
+    "memory_luyi",
+    "critic_skill"
+  ],
+  "log_stdout": true,
+  "providers": [
+    {
+      "id": "custom",
+      "name": "自定义聚合（示例）",
+      "base_url": "",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": "示例：你现在用的那个 OpenAI 兼容聚合站"
+    },
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "base_url": "https://api.openai.com/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "base_url": "https://api.anthropic.com/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "google",
+      "name": "Google Gemini",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek 官方",
+      "base_url": "https://api.deepseek.com/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "moonshot",
+      "name": "MoonShot Kimi",
+      "base_url": "https://api.moonshot.cn/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "alibaba",
+      "name": "阿里百炼 Qwen",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "zhipu",
+      "name": "智谱 GLM",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax",
+      "base_url": "https://api.minimax.chat/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "xai",
+      "name": "xAI Grok",
+      "base_url": "https://api.x.ai/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "base_url": "https://api.mistral.ai/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "stepfun",
+      "name": "阶跃星辰",
+      "base_url": "https://api.stepfun.com/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "tencent",
+      "name": "腾讯混元",
+      "base_url": "https://api.hunyuan.cloud.tencent.com/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    },
+    {
+      "id": "openrouter",
+      "name": "OpenRouter（聚合）",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key": "",
+      "enabled": false,
+      "timeout": 180,
+      "note": ""
+    }
+  ],
+  "model_catalog": [
+    {
+      "id": "claude-opus-5-6",
+      "label": "Claude Opus 5.6",
+      "provider": "anthropic",
+      "model": "claude-opus-5-6",
+      "enabled": true,
+      "intelligence": 65.2,
+      "cost_in": 4.0,
+      "cost_out": 20.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/claude-opus-5-6",
+      "note": "文本+图像；听不了音频。最聪明但慢、贵。"
+    },
+    {
+      "id": "claude-fable-5-2",
+      "label": "Claude Fable 5.2",
+      "provider": "anthropic",
+      "model": "claude-fable-5-2",
+      "enabled": true,
+      "intelligence": 61.9,
+      "cost_in": 8.0,
+      "cost_out": 40.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/claude-fable-5-2",
+      "note": "文本+图像；贵。"
+    },
+    {
+      "id": "claude-sonnet-5-6",
+      "label": "Claude Sonnet 5.6",
+      "provider": "anthropic",
+      "model": "claude-sonnet-5-6",
+      "enabled": true,
+      "intelligence": 59.3,
+      "cost_in": 2.0,
+      "cost_out": 10.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/claude-sonnet-5-6",
+      "note": "文本+图像；性价比好。"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "label": "Claude Haiku 5.5",
+      "provider": "anthropic",
+      "model": "claude-haiku-5-5",
+      "enabled": true,
+      "intelligence": 34.2,
+      "cost_in": 0.1,
+      "cost_out": 0.5,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/claude-haiku-5-5",
+      "note": "文本+图像；便宜快。"
+    },
+    {
+      "id": "gpt-6-3-astra",
+      "label": "GPT-6.3 Astra",
+      "provider": "openai",
+      "model": "gpt-6-3-astra",
+      "enabled": true,
+      "intelligence": 61.5,
+      "cost_in": 8.0,
+      "cost_out": 40.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": true,
+        "video": true,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/gpt-6-3-astra",
+      "note": "支持文本+图像+音频+视频输入——要听音频就选它。"
+    },
+    {
+      "id": "gpt-6-2-sol",
+      "label": "GPT-6.2 Sol",
+      "provider": "openai",
+      "model": "gpt-6-2-sol",
+      "enabled": true,
+      "intelligence": 53.8,
+      "cost_in": 2.0,
+      "cost_out": 10.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/gpt-6-2-sol",
+      "note": "文本+图像。"
+    },
+    {
+      "id": "gpt-6-1-terra",
+      "label": "GPT-6.1 Terra",
+      "provider": "openai",
+      "model": "gpt-6-1-terra",
+      "enabled": true,
+      "intelligence": 47.1,
+      "cost_in": 1.0,
+      "cost_out": 5.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/gpt-6-1-terra",
+      "note": "文本+图像。"
+    },
+    {
+      "id": "gpt-6-luna",
+      "label": "GPT-6 Luna",
+      "provider": "openai",
+      "model": "gpt-6-luna",
+      "enabled": true,
+      "intelligence": 24.4,
+      "cost_in": 0.1,
+      "cost_out": 0.5,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/gpt-6-luna",
+      "note": "文本+图像；最便宜。"
+    },
+    {
+      "id": "gemini-4-neon",
+      "label": "Gemini 4 Neon",
+      "provider": "google",
+      "model": "gemini-4-neon",
+      "enabled": true,
+      "intelligence": 59.4,
+      "cost_in": 3.0,
+      "cost_out": 15.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": true,
+        "video": true,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/gemini-4-neon",
+      "note": "全能：文本+图像+音频+视频。"
+    },
+    {
+      "id": "gemini-4-carbon",
+      "label": "Gemini 4 Carbon",
+      "provider": "google",
+      "model": "gemini-4-carbon",
+      "enabled": true,
+      "intelligence": 55.3,
+      "cost_in": 4.0,
+      "cost_out": 20.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": true,
+        "video": true,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/gemini-4-carbon",
+      "note": "全能。"
+    },
+    {
+      "id": "gemini-4-hydrogen",
+      "label": "Gemini 4 Hydrogen",
+      "provider": "google",
+      "model": "gemini-4-hydrogen",
+      "enabled": true,
+      "intelligence": 50.9,
+      "cost_in": 1.5,
+      "cost_out": 7.5,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": true,
+        "video": true,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/gemini-4-hydrogen",
+      "note": "全能；中价。"
+    },
+    {
+      "id": "gemini-helium",
+      "label": "Gemini Helium",
+      "provider": "google",
+      "model": "gemini-helium",
+      "enabled": true,
+      "intelligence": 55.3,
+      "cost_in": 1.5,
+      "cost_out": 7.5,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": true,
+        "video": true,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/gemini-helium",
+      "note": "全能；同价位里分数高。"
+    },
+    {
+      "id": "deepseek-v4-1-flash",
+      "label": "DeepSeek V4.1 Flash",
+      "provider": "deepseek",
+      "model": "deepseek-v4.1-flash",
+      "enabled": true,
+      "intelligence": 39.6,
+      "cost_in": 0.3,
+      "cost_out": 1.2,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/deepseek-v4-1-flash",
+      "note": "文本+图像；便宜。"
+    },
+    {
+      "id": "kimi-k3-2-flash",
+      "label": "Kimi K3.2 Flash",
+      "provider": "moonshot",
+      "model": "kimi-k3.2-flash",
+      "enabled": true,
+      "intelligence": 43.7,
+      "cost_in": 0.3,
+      "cost_out": 1.2,
+      "context": 1048576,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/kimi-k3-2-flash",
+      "note": "文本+图像；便宜。"
+    },
+    {
+      "id": "kimi-k3-1-pro",
+      "label": "Kimi K3.1 Pro",
+      "provider": "moonshot",
+      "model": "kimi-k3.1-pro",
+      "enabled": true,
+      "intelligence": 43.2,
+      "cost_in": 2.0,
+      "cost_out": 10.0,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/kimi-k3-1-pro",
+      "note": "文本+图像。"
+    },
+    {
+      "id": "qwen4-max",
+      "label": "Qwen4 Max",
+      "provider": "alibaba",
+      "model": "qwen4-max",
+      "enabled": true,
+      "intelligence": 39.4,
+      "cost_in": 1.5,
+      "cost_out": 4.5,
+      "context": 983616,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": true,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/qwen4-max",
+      "note": "文本+图像+视频。"
+    },
+    {
+      "id": "qwen3-5-omni-plus",
+      "label": "Qwen3.5 Omni Plus",
+      "provider": "alibaba",
+      "model": "qwen3.5-omni-plus",
+      "enabled": true,
+      "intelligence": 37.4,
+      "cost_in": 0.4,
+      "cost_out": 4.8,
+      "context": 256000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": true,
+        "video": true,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "off"
+        ],
+        "default": "off",
+        "payloads": {
+          "off": {}
+        },
+        "note": "非推理模型，没有思考档位"
+      },
+      "source": "https://artificialanalysis.ai/models/qwen3-5-omni-plus",
+      "note": "原生多模态（图/音/视频）；非推理模型。"
+    },
+    {
+      "id": "glm-5-4",
+      "label": "GLM-5.4",
+      "provider": "zhipu",
+      "model": "glm-5.4",
+      "enabled": true,
+      "intelligence": 37.2,
+      "cost_in": 1.4,
+      "cost_out": 4.4,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": true,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/glm-5-4",
+      "note": "文本+图像+视频。"
+    },
+    {
+      "id": "minimax-m4",
+      "label": "MiniMax-M4",
+      "provider": "minimax",
+      "model": "MiniMax-M4",
+      "enabled": true,
+      "intelligence": 43.4,
+      "cost_in": 0.8,
+      "cost_out": 3.1,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/minimax-m4",
+      "note": "文本+图像。"
+    },
+    {
+      "id": "grok-4-7",
+      "label": "Grok 4.7",
+      "provider": "xai",
+      "model": "grok-4.7",
+      "enabled": true,
+      "intelligence": 34.4,
+      "cost_in": 2.0,
+      "cost_out": 6.0,
+      "context": 500000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/grok-4-7",
+      "note": "文本+图像；上下文 500k。"
+    },
+    {
+      "id": "mistral-5-flash",
+      "label": "Mistral 5 Flash",
+      "provider": "mistral",
+      "model": "mistral-5-flash",
+      "enabled": true,
+      "intelligence": 36.7,
+      "cost_in": 0.21,
+      "cost_out": 0.6,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/mistral-5-0-flash",
+      "note": "文本+图像；便宜。"
+    },
+    {
+      "id": "step-5",
+      "label": "Step 5",
+      "provider": "stepfun",
+      "model": "step-5",
+      "enabled": true,
+      "intelligence": 36.6,
+      "cost_in": 1.0,
+      "cost_out": 2.7,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/step-5",
+      "note": "文本+图像。"
+    },
+    {
+      "id": "tencent-hy4",
+      "label": "腾讯混元 Hy4",
+      "provider": "tencent",
+      "model": "tencent-hy4",
+      "enabled": true,
+      "intelligence": 32.2,
+      "cost_in": 0.834,
+      "cost_out": 2.501,
+      "context": 1048576,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/tencent-hy4",
+      "note": "文本+图像。"
+    },
+    {
+      "id": "qwen3-5-397b-a17b",
+      "label": "Qwen3.5 397B A17B",
+      "provider": "alibaba",
+      "model": "qwen3.5-397b-a17b",
+      "enabled": true,
+      "intelligence": 37.4,
+      "cost_in": 0.6,
+      "cost_out": 3.6,
+      "context": 262144,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/qwen3-5-397b-a17b",
+      "note": "开源权重；文本+图像。"
+    },
+    {
+      "id": "deepseek-flash",
+      "label": "DeepSeek Flash（custom）",
+      "provider": "custom",
+      "model": "deepseek-flash",
+      "enabled": true,
+      "intelligence": 39.6,
+      "cost_in": 0.3,
+      "cost_out": 1.2,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": true,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/deepseek-v4-1-flash",
+      "note": "custom 正在用的别名；规格按 DeepSeek V4.1 Flash 资料估算。"
+    },
+    {
+      "id": "deepseek-v4-pro",
+      "label": "DeepSeek V4 Pro（custom）",
+      "provider": "custom",
+      "model": "deepseek-v4-pro",
+      "enabled": true,
+      "intelligence": 37.4,
+      "cost_in": 1.32,
+      "cost_out": 3.96,
+      "context": 1000000,
+      "caps": {
+        "text": true,
+        "image": false,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "https://artificialanalysis.ai/models/deepseek-v4-pro",
+      "note": "custom 别名；AA 条目是 DeepSeek V4 Pro 0813（纯文本）。"
+    },
+    {
+      "id": "deepseek-flash-economy",
+      "label": "DeepSeek Flash Economy（custom）",
+      "provider": "custom",
+      "model": "deepseek-flash-economy",
+      "enabled": false,
+      "intelligence": null,
+      "cost_in": null,
+      "cost_out": null,
+      "context": null,
+      "caps": {
+        "text": true,
+        "image": false,
+        "speech": false,
+        "video": false,
+        "tools": true,
+        "long_context": true
+      },
+      "cap_notes": "",
+      "thinking": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "default": "medium",
+        "payloads": {
+          "low": {
+            "reasoning_effort": "low"
+          },
+          "medium": {
+            "reasoning_effort": "medium"
+          },
+          "high": {
+            "reasoning_effort": "high"
+          },
+          "xhigh": {
+            "reasoning_effort": "xhigh"
+          },
+          "max": {
+            "reasoning_effort": "max"
+          }
+        },
+        "note": "按 OpenAI 兼容的 reasoning_effort 写法；若你的供应商要别的字段，改 payloads 即可"
+      },
+      "source": "",
+      "note": "价格/智能指数未核实；默认关闭，确认后再打开"
+    }
+  ],
+  "router": {
+    "enabled": true,
+    "when": "always",
+    "analyzer": {
+      "model": "deepseek-flash",
+      "max_tokens": 700
+    },
+    "default_model": "deepseek-flash",
+    "default_thinking": "medium",
+    "weights": {
+      "iq": 0.55,
+      "cost": 0.3,
+      "cap": 0.1
+    },
+    "budget_usd": 0.05,
+    "use_skill_context": true,
+    "context_chars": 1200,
+    "max_candidates": 16,
+    "prompt_extra": ""
   },
-  "plugins": ["memory_luyi", "critic_skill"],
-  "log_stdout": true
+  "name": "vinebridge",
+  "memory_luyi": {
+    "mem_dir": "./memanvil"
+  }
 }
