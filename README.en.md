@@ -47,7 +47,7 @@ It never receives context that wasn't retrieved, and it cannot hand back an answ
 
 ## Model routing (v0.5.0)
 
-**Pick the model and its thinking level per turn.** Off by default in a fresh config? No — `router.enabled` is true in this release's config example.
+**Pick the model and its thinking level per turn.** Enabled in `config.example.json`; toggle it in the Router tab.
 
 Three layers, all editable in the console or in `config.json`:
 
