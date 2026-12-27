@@ -1,10 +1,10 @@
-0.4.1
-
-控制台：只有网页版（http://127.0.0.1:8787/console，或直接双击 ui.html）
-App 版（ToolPkg）已从发布里撤下，运行版也删了源；它只适用于 Operit。
-
-启动（不依赖 PATH）：
-  bash start.sh      后台起，自己找 python3
-  bash restart.sh    重启 + 自检
-  bash stop.sh       停
-  bash status.sh     pid / health / 最近 trace
+0.5.0
+新增：模型路由（providers / model_catalog / router）
+  - 每轮先让分析模型挑「用哪个模型、想多深（thinking档位）」
+  - 依据：智能指数（AA Intelligence Index）、实际价格（$/1M）、能力匹配
+  - 供应商、模型、档位 payload、权重、预算、提示词全部可改；控制台有「路由」页
+  - 没有合法选择时按权重算分兜底；同轮复用；上游不认档位参数会自动去掉重试
+启动：guard.sh 守护（掉线自动拉起）
+  - bash start.sh / bash restart.sh / bash stop.sh / bash status.sh
+  - 启动不依赖 PATH：依次找 python3
+控制台：白底 + 墨黑 + 蓝；六个页签：桥 / 路由 / 判据 / 根段 / 桥规 / 桥记
