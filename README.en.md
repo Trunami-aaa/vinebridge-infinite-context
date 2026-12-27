@@ -45,6 +45,23 @@ It never receives context that wasn't retrieved, and it cannot hand back an answ
 
 ---
 
+## Model routing (v0.5.0)
+
+**Pick the model and its thinking level per turn.** Off by default in a fresh config? No — `router.enabled` is true in this release's config example.
+
+Three layers, all editable in the console or in `config.json`:
+
+| Layer | What it is | Fields |
+|---|---|---|
+| `providers` | OpenAI-compatible endpoints | `id` `name` `base_url` `api_key` `enabled` `timeout` |
+| `model_catalog` | One entry per model | `intelligence` (AA index) `cost_in` `cost_out` `context` `caps` `thinking` |
+| `router` | The policy | `analyzer.model`, `weights`, `budget_usd`, `default_model`, `prompt_extra` |
+
+Per turn: collect enabled models on ready providers → hand the user message, last reply, skill/memory digest, modality signals, the candidate list (with index, price, capabilities, thinking levels) and a budget to the **analyzer model** → it returns one JSON line (`model`, `thinking`, `need`, `why`) → code validates the id, the required capabilities and the level; on any failure it falls back to a weighted score. The chosen model replaces `body.model` and `thinking.payloads[level]` is merged into the request (if the upstream rejects that field, it retries without it). Same logical turn reuses the same route.
+
+The numbers come from **Artificial Analysis** (Intelligence Index v5.1.1, $/1M input/output, modality support, context), fetched **2026-12-27**. Full table with source links: [`docs/models.md`](docs/models.md). All of it is editable.
+
+---
 ## You can build your own pipeline
 
 This is the part worth seeing: **the pipeline is not hardcoded — it's a chain of pluggable hooks.**
@@ -183,8 +200,11 @@ If you insist:
 
 ```bash
 cp config.example.json config.json    # upstream.base_url / api_key
-python3 harness.py                    # listens on 0.0.0.0:8787
+bash start.sh                         # starts guard.sh + harness, waits for /health
+bash restart.sh / stop.sh / status.sh
 ```
+
+`start.sh` also brings up `guard.sh`: if the harness dies it is restarted within ~5 s; 4 failed health checks trigger a restart. `stop.sh` drops `logs/guard.stop` so a manual stop stays stopped.
 
 Point your client's API base at `http://127.0.0.1:8787/v1`.
 
@@ -198,7 +218,7 @@ Point your client's API base at `http://127.0.0.1:8787/v1`.
 http://127.0.0.1:8787/console
 ```
 
-Single file; can also be opened directly. Status, per-skill switches, root-segment editing, every tunable, a scratchpad to test criteria, and the event log.
+Single file; can also be opened directly. White / ink / blue theme; six tabs: Bridge / **Router** / Criteria / Root / Knobs / Log. Status, per-skill switches, root-segment editing, every tunable, a scratchpad to test criteria, and the event log.
 
 **The upstream is editable there too**: base URL, API key (masked to `sk-…abcd` once saved; leaving the field empty does not overwrite), model name, probe model, review model, timeout. Next to it, a *ping* button that hits the upstream for real and prints the status and latency on the page.
 
@@ -209,6 +229,15 @@ POST /_harness/config   {"path":"upstream.base_url","value":"https://…"}
 POST /_harness/config   {"path":"upstream.api_key","value":"sk-…"}
 POST /_harness/config   {"path":"server.models","value":["model-name"]}
 POST /_harness/ping     {"model":"model-name"}
+```
+
+Routing shares the same surface:
+
+```
+POST /_harness/provider     {"action":"upsert","provider":{…}}
+POST /_harness/modelcatalog {"action":"upsert","model":{…}}
+POST /_harness/router       {"enabled":true,"weights":{"iq":0.55,"cost":0.3}}
+POST /_harness/router/test  {"text":"summarize this recording"}
 ```
 
 So you can just tell your assistant: “switch my upstream to X, key is Y, model is Z” — and it can change it and verify it itself.
@@ -229,6 +258,8 @@ prompt 2146  hit 1664  miss 482
 ## Known limitations
 
 1. **Only tested against DeepSeek.** Other providers may need `fill_reasoning` tuning
+7. **Model index/prices in the catalogue were fetched from Artificial Analysis on 2026-12-27** and will age; trust your provider bill.
+8. **Cross-provider routing is validated at the config/selection level**; vendor-specific thinking fields may still need edits in `thinking.payloads`.
 2. **Time-to-first-token = Probe + Draw + Compose.** It buffers before replaying (so it can review), which makes streaming "fake"
 3. **Probe costs one extra full model call per turn** (1.5–2.5 s). Can be disabled
 4. **Comb only fires on long answers** (800+ chars by default)
