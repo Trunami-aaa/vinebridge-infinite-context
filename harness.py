@@ -73,6 +73,21 @@ DEFAULT_CFG = {
     "longterm": {"enabled": True, "limit": 60, "max_chars": 2600, "ttl_seconds": 600},
     "plugins": [],
     "log_stdout": True,
+    "providers": [],
+    "model_catalog": [],
+    "router": {
+        "enabled": False,
+        "when": "always",
+        "analyzer": {"model": "", "max_tokens": 400},
+        "default_model": "",
+        "default_thinking": "",
+        "weights": {"iq": 0.55, "cost": 0.30, "cap": 0.10},
+        "budget_usd": 0.05,
+        "use_skill_context": True,
+        "context_chars": 1200,
+        "max_candidates": 16,
+        "prompt_extra": "",
+    },
 }
 
 
@@ -240,17 +255,69 @@ def probe_upstream_models(base_url=None, api_key=None, timeout=25):
     return uniq, None
 
 
-def call_upstream_json(body, timeout=None):
-    """非流式调上游，返回 (obj, errstr)。"""
+def _find_provider(pid):
+    for p in (CFG.get("providers") or []):
+        if isinstance(p, dict) and str(p.get("id") or "") == str(pid or ""):
+            return p
+    return None
+
+
+def _find_model(mid):
+    """按 id 找模型配置；也允许用上游模型名来找。"""
+    mid = str(mid or "")
+    if not mid:
+        return None
+    cat = CFG.get("model_catalog") or []
+    for m in cat:
+        if isinstance(m, dict) and str(m.get("id") or "") == mid:
+            return m
+    for m in cat:
+        if isinstance(m, dict) and str(m.get("model") or "") == mid:
+            return m
+    return None
+
+
+def endpoint_for(model_name):
+    """给一个模型名，返回 (base_url, api_key, timeout)。找不到就落回 upstream。"""
+    mc = _find_model(model_name)
+    if mc:
+        p = _find_provider(mc.get("provider"))
+        if p:
+            return (str(p.get("base_url") or "").rstrip("/"),
+                    str(p.get("api_key") or ""),
+                    int(p.get("timeout") or CFG["upstream"].get("timeout") or 180))
     cfg = CFG["upstream"]
-    base = (cfg.get("base_url") or "").rstrip("/")
+    return ((cfg.get("base_url") or "").rstrip("/"),
+            str(cfg.get("api_key") or ""),
+            int(cfg.get("timeout") or 180))
+
+
+def _headers_for(key):
+    h = {"Content-Type": "application/json", "Accept": "application/json"}
+    if key:
+        h["Authorization"] = "Bearer " + str(key).strip()
+    return h
+
+
+def call_upstream_json(body, timeout=None, provider=None):
+    """非流式调上游，返回 (obj, errstr)。按 body.model 自动找供应商。"""
+    base, key, tmo = endpoint_for(body.get("model"))
+    if provider:
+        base = str(provider.get("base_url") or "").rstrip("/")
+        key = str(provider.get("api_key") or "")
+        tmo = int(provider.get("timeout") or tmo)
     if not base:
         return None, "upstream.base_url 未配置"
+    mid = body.get("model")
+    mc = _find_model(mid)
+    if mc and mc.get("model") and mc.get("model") != mid:
+        body = dict(body)
+        body["model"] = mc.get("model")
     url = base + "/chat/completions"
     data = json.dumps(body, ensure_ascii=False).encode("utf-8")
-    req = urlrequest.Request(url, data=data, headers=_up_headers(), method="POST")
+    req = urlrequest.Request(url, data=data, headers=_headers_for(key), method="POST")
     try:
-        with urlrequest.urlopen(req, timeout=timeout or cfg.get("timeout", 180)) as r:
+        with urlrequest.urlopen(req, timeout=timeout or tmo) as r:
             raw = r.read()
     except urlerror.HTTPError as e:
         return None, "HTTP %s: %s" % (e.code, e.read()[:400].decode("utf-8", "replace"))
@@ -735,8 +802,8 @@ def turn_cache_get(fp):
     return r
 
 
-def turn_cache_put(fp, plan, recalled):
-    TURN_CACHE[fp] = {"plan": plan, "recalled": recalled, "ts": time.time()}
+def turn_cache_put(fp, plan, recalled, route=None):
+    TURN_CACHE[fp] = {"plan": plan, "recalled": recalled, "route": route, "ts": time.time()}
     # 防止无限长
     if len(TURN_CACHE) > 200:
         for k in sorted(TURN_CACHE, key=lambda x: TURN_CACHE[x]["ts"])[:80]:
@@ -837,6 +904,252 @@ def do_recall_filtered(plan, turn_id):
     trace(turn_id, "recall_filter", before=before, kept=len(lines),
           drop_q=drop_q, drop_rel=drop_rel)
     return text, kept, {"kept": len(lines), "drop_q": drop_q, "drop_rel": drop_rel}
+
+
+# --------------------------------------------------------------------------- #
+# 模型路由：按问题挑模型 + 思考档位
+# --------------------------------------------------------------------------- #
+ROUTE_SYS = """你是「蔓桥」的选模器。读用户这一条消息（以及附带的技能/记忆摘要），从候选模型里挑一个最合适的模型和它的思考档位。
+判断依据只有三样：
+1. 智能指数（Artificial Analysis Intelligence Index，0-70，越大越聪明）
+2. 实际成本（$/1M input、$/1M output，越便宜越省）
+3. 能力是否匹配（image / speech / video / tools / long_context）——缺了要用的能力一票否决
+规则：
+- 只能从候选清单里选 id，不许编。
+- 要听音频/语音 → 必须挑含 speech 的；看图 → image；看视频 → video；要用工具 → tools。
+- 打招呼、闲聊、短改写：挑便宜的低档；难推理、写代码、长文分析：挑高智商、高档。
+- thinking 必须在该模型的 thinking_levels 里。
+- 不要输出 markdown，不要解释。只输出这一行 JSON：
+{"model":"<id>","thinking":"<level>","need":["image","speech","video","tools"],"tokens_out":1000,"why":"≤60字"}
+"""
+
+
+def _provider_ready(p):
+    if not p or not p.get("enabled", True):
+        return False
+    base = (p.get("base_url") or "").strip()
+    if not base:
+        return False
+    if (p.get("api_key") or "").strip():
+        return True
+    return ("127.0.0.1" in base) or ("localhost" in base)
+
+
+def _caps_of(m):
+    c = m.get("caps") if isinstance(m.get("caps"), dict) else {}
+    return [k for k in ("image", "speech", "video", "tools", "long_context") if c.get(k)]
+
+
+def _detect_signals(body):
+    sig = {"image": False, "speech": False, "video": False}
+    for m in (body.get("messages") or [])[-8:]:
+        c = m.get("content")
+        if not isinstance(c, list):
+            continue
+        for part in c:
+            if not isinstance(part, dict):
+                continue
+            t = str(part.get("type") or "")
+            if t in ("image_url", "input_image", "image"):
+                sig["image"] = True
+            if t in ("input_audio", "audio", "audio_url"):
+                sig["speech"] = True
+            if t in ("video_url", "video", "video_url_input"):
+                sig["video"] = True
+    return sig
+
+
+def route_candidates():
+    out = []
+    for m in (CFG.get("model_catalog") or []):
+        if not isinstance(m, dict) or not m.get("enabled", True):
+            continue
+        pid = m.get("provider")
+        if pid:
+            p = _find_provider(pid)
+            if not _provider_ready(p):
+                continue
+        out.append(m)
+    return out
+
+
+def _model_brief(m):
+    th = m.get("thinking") or {}
+    return {
+        "id": m.get("id"),
+        "label": m.get("label") or m.get("id"),
+        "provider": m.get("provider") or "",
+        "iq": m.get("intelligence"),
+        "price_in_per_1m": m.get("cost_in"),
+        "price_out_per_1m": m.get("cost_out"),
+        "context": m.get("context"),
+        "caps": _caps_of(m),
+        "thinking_levels": th.get("levels") or [],
+        "default_thinking": th.get("default") or "",
+        "note": (m.get("note") or "")[:120],
+    }
+
+
+def _tok_hint(msgs):
+    n = 0
+    for m in msgs[-12:]:
+        c = m.get("content")
+        n += len(c if isinstance(c, str) else json.dumps(c, ensure_ascii=False))
+    return max(200, n // 3)
+
+
+def route_scored_pick(body, cands, need):
+    r = CFG.get("router") or {}
+    w = r.get("weights") or {}
+    wi = float(w.get("iq", 0.55))
+    wc = float(w.get("cost", 0.30))
+    wp = float(w.get("cap", 0.10))
+    budget = float(r.get("budget_usd") or 0.05) or 0.05
+    tin = _tok_hint(body.get("messages") or [])
+    tout = 1000
+    best, best_s = None, -1e9
+    for m in cands:
+        c = m.get("caps") or {}
+        bad = False
+        for cap in need:
+            if cap in ("image", "speech", "video") and not c.get(cap):
+                bad = True
+                break
+        if bad:
+            continue
+        iq = float(m.get("intelligence") or 0)
+        cost = (tin * float(m.get("cost_in") or 0) + tout * float(m.get("cost_out") or 0)) / 1e6
+        sc = wi * (iq / 70.0) + wc * (1.0 - min(1.0, cost / budget)) + wp
+        if sc > best_s:
+            best_s, best = sc, m
+    return best
+
+
+def route_pick(body, prefix, user_text, turn_id):
+    r = CFG.get("router") or {}
+    if not r.get("enabled"):
+        return None
+    if not str(user_text or "").strip():
+        return None
+    when = str(r.get("when") or "always")
+    req_model = str(body.get("model") or "")
+    if when == "auto_only" and req_model not in ("auto", "router"):
+        trace(turn_id, "route_skip", why="when=auto_only, model=%s" % req_model)
+        return None
+    cands = route_candidates()
+    if not cands:
+        trace(turn_id, "route_skip", why="no ready candidate")
+        return None
+    cands = sorted(cands, key=lambda m: float(m.get("intelligence") or 0), reverse=True)
+    cands = cands[: max(1, int(r.get("max_candidates") or 16))]
+    sig = _detect_signals(body)
+    need = [k for k in ("image", "speech", "video") if sig.get(k)]
+    menu = [_model_brief(m) for m in cands]
+    an = r.get("analyzer") or {}
+    an_model = str(an.get("model") or (CFG.get("plan") or {}).get("model") or "").strip()
+    if not an_model:
+        an_model = str(cands[0].get("id") or "")
+    ctx_txt = ""
+    if r.get("use_skill_context", True):
+        cc = int(r.get("context_chars") or 1200)
+        ctx_txt = (prefix or "")[-cc:]
+    prev = ""
+    for m in reversed((body.get("messages") or [])[:-1]):
+        if m.get("role") == "assistant" and isinstance(m.get("content"), str) and m.get("content").strip():
+            prev = m["content"][:600]
+            break
+    ub = "【本轮用户消息】\n" + (user_text or "")[:3000]
+    if prev:
+        ub += "\n\n【上一条助手回复】\n" + prev
+    if ctx_txt:
+        ub += "\n\n【技能/记忆摘要】\n" + ctx_txt
+    ub += "\n\n【本轮信号】image=%s speech=%s video=%s tools=%s" % (
+        str(sig["image"]).lower(), str(sig["speech"]).lower(),
+        str(sig["video"]).lower(), str(bool(body.get("tools"))).lower())
+    ub += "\n\n【候选模型】\n" + json.dumps(menu, ensure_ascii=False)
+    ub += "\n\n【预算参考】budget_usd=%s" % r.get("budget_usd", 0.05)
+    if r.get("prompt_extra"):
+        ub += "\n\n【附加要求】\n" + str(r["prompt_extra"])[:2000]
+    payload = {
+        "model": an_model,
+        "messages": [{"role": "system", "content": ROUTE_SYS},
+                     {"role": "user", "content": ub}],
+        "max_tokens": int(an.get("max_tokens") or 400),
+        "temperature": 0,
+        "stream": False,
+    }
+    t0 = time.time()
+    obj, err = call_upstream_json(payload, timeout=60)
+    if err:
+        trace(turn_id, "route_error", err=err[:200], ms=int((time.time() - t0) * 1000))
+    pick = None
+    if obj:
+        try:
+            pick = parse_json_loose(obj["choices"][0]["message"].get("content") or "")
+        except Exception:
+            pick = None
+    src = "analyzer"
+    mc, level, why = None, "", ""
+    if pick:
+        mid = str(pick.get("model") or "").strip()
+        mc = next((m for m in cands if str(m.get("id")) == mid), None)
+        if mc is not None:
+            need2 = pick.get("need") or []
+            if isinstance(need2, list):
+                for k in need2:
+                    if k in ("image", "speech", "video") and not (mc.get("caps") or {}).get(k):
+                        trace(turn_id, "route_reject", model=mid, why="cap missing: %s" % k)
+                        mc = None
+                        break
+        if mc is not None:
+            for k in need:
+                if not (mc.get("caps") or {}).get(k):
+                    mc = None
+                    break
+        if mc is not None:
+            level = str(pick.get("thinking") or "").strip()
+            th = mc.get("thinking") or {}
+            levels = th.get("levels") or []
+            if level not in levels:
+                level = str(th.get("default") or (levels[0] if levels else ""))
+            why = str(pick.get("why") or "")[:200]
+    if mc is None:
+        src = "fallback"
+        mc = route_scored_pick(body, cands, need)
+        if mc is None and r.get("default_model"):
+            mc = _find_model(r.get("default_model"))
+        if mc is None:
+            mc = cands[0]
+        th = mc.get("thinking") or {}
+        level = str(r.get("default_thinking") or th.get("default") or "")
+    route = {
+        "model": mc.get("id"),
+        "api_model": mc.get("model") or mc.get("id"),
+        "thinking": level,
+        "why": why,
+        "need": need,
+        "src": src,
+        "ms": int((time.time() - t0) * 1000),
+    }
+    trace(turn_id, "route_pick", model=route["model"], thinking=level, src=src,
+          why=why[:120], need=need, ms=route["ms"])
+    return route
+
+
+def apply_thinking(body, mc, level):
+    """把模型配置里的思考档位 payload 贴到请求体上。返回贴上的 dict。"""
+    if not mc:
+        return {}
+    th = mc.get("thinking") or {}
+    ps = th.get("payloads") or {}
+    p = ps.get(level)
+    if not isinstance(p, dict):
+        p = ps.get(str(th.get("default") or ""))
+    if isinstance(p, dict) and p:
+        for k, v in p.items():
+            body[k] = v
+        return p
+    return {}
 
 
 def luyi_tool_spec():
@@ -1217,7 +1530,9 @@ class Handler(BaseHTTPRequestHandler):
                 "version": "0.1",
             })
         if path == "/v1/models":
-            ms = CFG["server"].get("models") or []
+            ms = list(CFG["server"].get("models") or [])
+            if (CFG.get("router") or {}).get("enabled") and "auto" not in ms:
+                ms.append("auto")
             return self._send(200, {"object": "list", "data": [
                 {"id": m, "object": "model", "created": 0, "owned_by": "harness"} for m in ms
             ]})
@@ -1242,7 +1557,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/_harness/models":
             q = urlparse.parse_qs(urlparse.urlparse(self.path).query)
             key = (q.get("refresh") or [""])[0]
-            return self._probe_models(key == "1")
+            prov = (q.get("provider") or [""])[0]
+            return self._probe_models(key == "1", prov)
         if path == "/_harness/state":
             return self._send(200, state_payload())
         if path == "/_harness/skill/raw":
@@ -1308,6 +1624,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._preset_apply(raw)
         if path == "/_harness/config":
             return self._config_set(raw)
+        if path == "/_harness/provider":
+            return self._provider_op(raw)
+        if path == "/_harness/modelcatalog":
+            return self._modelcat_op(raw)
+        if path == "/_harness/router":
+            return self._router_set(raw)
+        if path == "/_harness/router/test":
+            return self._router_test(raw)
         if not path.endswith("/chat/completions"):
             return self._send(404, {"error": {"message": "no route: " + path}})
         self._chat(raw)
@@ -1339,15 +1663,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, {"error": {"message": "harness internal: %s" % e}})
 
     def _proxy(self, body, turn_id):
-        cfg = CFG["upstream"]
-        base = (cfg.get("base_url") or "").rstrip("/")
+        base, key, tmo = endpoint_for(body.get("model"))
         if not base:
             return self._send(502, {"error": {"message": "upstream.base_url 未配置"}})
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         req = urlrequest.Request(base + "/chat/completions", data=data,
-                                 headers=_up_headers(), method="POST")
+                                 headers=_headers_for(key), method="POST")
         try:
-            resp = urlrequest.urlopen(req, timeout=cfg.get("timeout", 180))
+            resp = urlrequest.urlopen(req, timeout=tmo)
         except urlerror.HTTPError as e:
             raw = e.read()
             trace(turn_id, "upstream_error", code=e.code,
@@ -1397,12 +1720,15 @@ class Handler(BaseHTTPRequestHandler):
         # 同一逻辑轮内（Operit 每跑一次工具就重发一次），探和汲只跑一次
         fp = turn_fingerprint(body) if CFG["pipeline"].get("reuse_turn", True) else None
         cached = turn_cache_get(fp) if fp else None
+        route = None
         if cached:
             plan = cached.get("plan")
             recalled = cached.get("recalled") or ""
+            route = cached.get("route")
             trace(turn_id, "turn_reuse", fp=fp,
                   recalled_chars=len(recalled), n_msg=len(body.get("messages") or []))
         else:
+            route = route_pick(body, prefix, ctx.get("user_text") or user_text, turn_id)
             plan = do_plan(body, prefix, ctx.get("user_text") or user_text, turn_id)
             ctx["plan"] = plan
             ctx = run_stages("after_probe", ctx, turn_id)
@@ -1411,7 +1737,7 @@ class Handler(BaseHTTPRequestHandler):
             ctx = run_stages("after_recall", ctx, turn_id)
             recalled = ctx.get("recalled") or ""
             if fp:
-                turn_cache_put(fp, plan, recalled)
+                turn_cache_put(fp, plan, recalled, route)
 
         ctx["plan"] = plan
         ctx["recalled"] = recalled
@@ -1421,6 +1747,18 @@ class Handler(BaseHTTPRequestHandler):
         gen_body["messages"] = assemble(ctx.get("body") or body, prefix, recalled)
         gen_body["stream"] = False
         gen_body.pop("stream_options", None)
+
+        # 路由选好的模型 + 思考档位
+        if route:
+            am = route.get("api_model") or route.get("model")
+            if am:
+                gen_body["model"] = am
+            rmc = _find_model(route.get("model") or am)
+            applied = apply_thinking(gen_body, rmc, route.get("thinking") or "") if rmc else {}
+            if applied:
+                route["applied_keys"] = list(applied.keys())
+            trace(turn_id, "route_apply", model=am, thinking=route.get("thinking"),
+                  params=applied or {})
 
         # 工具门控：某些工具和蔓桥的职责重叠，拿掉它们，模型就不会去走岔路
         blocked = [str(x) for x in (CFG["pipeline"].get("block_tools") or [])]
@@ -1446,6 +1784,12 @@ class Handler(BaseHTTPRequestHandler):
             gen_body["tools"] = list(gen_body["tools"]) + luyi_tools()
 
         obj, err = run_generate(gen_body, turn_id)
+        if err and route and route.get("applied_keys"):
+            # 上游不认这个思考档位参数？去掉再试一次
+            trace(turn_id, "route_retry_no_thinking", err=str(err)[:200])
+            for k in route.get("applied_keys") or []:
+                gen_body.pop(k, None)
+            obj, err = run_generate(gen_body, turn_id)
         if err:
             code = 502
             m = re.search(r"HTTP (\d{3})", err or "")
@@ -1819,23 +2163,36 @@ class Handler(BaseHTTPRequestHandler):
             trace("-", "skill_delete", name=name, file=removed)
         return self._send(200, {"ok": True, "removed": removed})
 
-    def _probe_models(self, refresh=False):
+    def _probe_models(self, refresh=False, provider_id=""):
+        base = (CFG["upstream"].get("base_url") or "").rstrip("/")
+        key = CFG["upstream"].get("api_key") or ""
+        if provider_id:
+            p = _find_provider(provider_id)
+            if not p:
+                return self._send(404, {"ok": False, "error": "no provider: " + provider_id})
+            base = (p.get("base_url") or "").rstrip("/")
+            key = p.get("api_key") or ""
+            models, err = probe_upstream_models(base, key)
+            if err:
+                return self._send(200, {"ok": False, "error": err, "base": base, "models": []})
+            return self._send(200, {"ok": True, "base": base,
+                                    "models": [models[k] for k in sorted(models)],
+                                    "ts": int(time.time())})
         cache = os.path.join(CACHE_DIR, "models.json")
         if not refresh and os.path.exists(cache):
             try:
                 with open(cache, "r", encoding="utf-8") as f:
                     obj = json.load(f)
-                if obj.get("base") == CFG["upstream"]["base_url"]:
+                if obj.get("base") == base:
                     return self._send(200, obj)
             except Exception:
                 pass
         models, err = probe_upstream_models()
         if err:
             trace("-", "models_probe_fail", err=err[:200])
-            return self._send(200, {"ok": False, "error": err,
-                                    "base": CFG["upstream"]["base_url"],
+            return self._send(200, {"ok": False, "error": err, "base": base,
                                     "models": [], "enabled": CFG["server"].get("models") or []})
-        out = {"ok": True, "base": CFG["upstream"]["base_url"],
+        out = {"ok": True, "base": base,
                "models": [models[k] for k in sorted(models)],
                "enabled": CFG["server"].get("models") or [],
                "ts": int(time.time())}
@@ -1893,7 +2250,7 @@ class Handler(BaseHTTPRequestHandler):
             pass
         trace("-", "ping_ok", model=model, ms=ms)
         return self._send(200, {"ok": True, "ms": ms, "model": model,
-                                "reply": got, "upstream": CFG["upstream"]["base_url"]})
+                                "reply": got, "upstream": endpoint_for(model)[0]})
 
     def _models_set(self, raw):
         try:
@@ -2049,6 +2406,153 @@ class Handler(BaseHTTPRequestHandler):
             crit.skills = saved
 
 
+    # ---- 供应商 / 模型目录 / 路由 ----
+    def _provider_op(self, raw):
+        try:
+            body = json.loads(raw.decode("utf-8", "replace") or "{}")
+        except Exception:
+            return self._send(400, {"error": "bad json"})
+        act = str(body.get("action") or "upsert")
+        provs = CFG.setdefault("providers", [])
+        if act == "probe":
+            pid = str(body.get("id") or "")
+            p = _find_provider(pid) or {}
+            base = (body.get("base_url") or p.get("base_url") or "").rstrip("/")
+            key = body.get("api_key") or p.get("api_key") or ""
+            models, err = probe_upstream_models(base or None, key or None)
+            if err:
+                return self._send(200, {"ok": False, "error": err, "models": []})
+            return self._send(200, {"ok": True, "base": base,
+                                    "models": [models[k] for k in sorted(models)]})
+        if act == "delete":
+            pid = str(body.get("id") or "")
+            CFG["providers"] = [p for p in provs if str(p.get("id")) != pid]
+            save_config()
+            TURN_CACHE.clear()
+            trace("-", "provider_delete", id=pid)
+            return self._send(200, {"ok": True,
+                                    "providers": [_public_provider(x) for x in CFG["providers"]]})
+        p = body.get("provider") if isinstance(body.get("provider"), dict) else body
+        pid = str(p.get("id") or "").strip()
+        if not pid:
+            base_slug = re.sub(r"[^a-z0-9_-]+", "-", str(p.get("name") or "provider").lower()).strip("-")
+            pid = base_slug or ("p%d" % int(time.time()))
+            n = 1
+            b0 = pid
+            while _find_provider(pid):
+                n += 1
+                pid = b0 + str(n)
+        cur = _find_provider(pid)
+        if cur is None:
+            cur = {"id": pid}
+            provs.append(cur)
+        for k in ("name", "base_url", "api_key", "enabled", "timeout", "note"):
+            if k in p:
+                v = p[k]
+                if k == "api_key":
+                    v = str(v or "").strip()
+                    if not v:
+                        continue
+                if k == "base_url":
+                    v = str(v or "").strip().rstrip("/")
+                if k == "timeout":
+                    try:
+                        v = int(v)
+                    except Exception:
+                        v = 180
+                cur[k] = v
+        cur.setdefault("enabled", True)
+        cur.setdefault("timeout", 180)
+        save_config()
+        TURN_CACHE.clear()
+        trace("-", "provider_save", id=pid, base=cur.get("base_url"))
+        return self._send(200, {"ok": True, "provider": _public_provider(cur),
+                                "providers": [_public_provider(x) for x in provs]})
+
+    def _modelcat_op(self, raw):
+        try:
+            body = json.loads(raw.decode("utf-8", "replace") or "{}")
+        except Exception:
+            return self._send(400, {"error": "bad json"})
+        act = str(body.get("action") or "upsert")
+        TURN_CACHE.clear()
+        cats = CFG.setdefault("model_catalog", [])
+        mid = str(body.get("id") or body.get("model_id") or "").strip()
+        if act == "delete":
+            CFG["model_catalog"] = [m for m in cats if str(m.get("id")) != mid]
+            save_config()
+            trace("-", "model_delete", id=mid)
+            return self._send(200, {"ok": True, "models": CFG["model_catalog"]})
+        if act == "toggle":
+            for m in cats:
+                if str(m.get("id")) == mid:
+                    m["enabled"] = bool(body.get("enabled"))
+            save_config()
+            return self._send(200, {"ok": True, "models": cats})
+        m = body.get("model") if isinstance(body.get("model"), dict) else body
+        mid = str(m.get("id") or mid).strip()
+        if not mid:
+            return self._send(400, {"error": "need model id"})
+        cur = next((x for x in cats if str(x.get("id")) == mid), None)
+        if cur is None:
+            cur = {"id": mid}
+            cats.append(cur)
+        for k in ("model", "label", "provider", "enabled", "intelligence",
+                  "cost_in", "cost_out", "cost_task", "context", "caps",
+                  "cap_notes", "thinking", "source", "note"):
+            if k in m:
+                cur[k] = m[k]
+        for k in ("intelligence", "cost_in", "cost_out", "cost_task", "context"):
+            if k in cur and cur[k] not in (None, ""):
+                try:
+                    cur[k] = float(cur[k])
+                except Exception:
+                    pass
+        cur.setdefault("enabled", True)
+        cur.setdefault("model", mid)
+        save_config()
+        trace("-", "model_save", id=mid)
+        return self._send(200, {"ok": True, "model": cur, "models": cats})
+
+    def _router_set(self, raw):
+        try:
+            body = json.loads(raw.decode("utf-8", "replace") or "{}")
+        except Exception:
+            return self._send(400, {"error": "bad json"})
+        r = CFG.setdefault("router", {})
+        incoming = body.get("router") if isinstance(body.get("router"), dict) else body
+        for k in ("enabled", "when", "analyzer", "default_model", "default_thinking",
+                  "weights", "budget_usd", "use_skill_context", "context_chars",
+                  "max_candidates", "prompt_extra"):
+            if k in incoming:
+                v = incoming[k]
+                if isinstance(v, dict) and isinstance(r.get(k), dict):
+                    r[k].update(v)
+                else:
+                    r[k] = v
+        save_config()
+        TURN_CACHE.clear()
+        trace("-", "router_set", enabled=r.get("enabled"), when=r.get("when"))
+        return self._send(200, {"ok": True, "router": r})
+
+    def _router_test(self, raw):
+        try:
+            body = json.loads(raw.decode("utf-8", "replace") or "{}")
+        except Exception:
+            return self._send(400, {"error": "bad json"})
+        text = str(body.get("text") or "").strip()
+        if not text:
+            return self._send(400, {"error": "need text"})
+        fake = {"model": "auto", "messages": [{"role": "user", "content": text}]}
+        t0 = time.time()
+        try:
+            route = route_pick(fake, static_prefix(), text, "test")
+        except Exception as e:
+            return self._send(500, {"ok": False, "error": "%s" % e})
+        return self._send(200, {"ok": bool(route), "route": route or {},
+                                "ms": int((time.time() - t0) * 1000)})
+
+
 # --------------------------------------------------------------------------- #
 # 日志读取
 # --------------------------------------------------------------------------- #
@@ -2069,6 +2573,13 @@ def _mask_key(k):
     if len(k) <= 8:
         return "****"
     return k[:3] + "…" + k[-4:]
+
+
+def _public_provider(p):
+    q = {k: v for k, v in (p or {}).items() if k != "api_key"}
+    q["api_key_mask"] = _mask_key((p or {}).get("api_key") or "")
+    q["api_key_set"] = bool(((p or {}).get("api_key") or "").strip())
+    return q
 
 
 def state_payload():
@@ -2093,6 +2604,9 @@ def state_payload():
         "critic": {k: v for k, v in (CFG.get("critic") or {}).items()
                    if k not in ("skills", "skill_states")},
         "skill_states": CFG["critic"].get("skill_states") or {},
+        "providers": [_public_provider(p) for p in (CFG.get("providers") or [])],
+        "model_catalog": CFG.get("model_catalog") or [],
+        "router": CFG.get("router") or {},
         "recent": tail_trace(60),
     }
 
