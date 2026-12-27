@@ -1,26 +1,16 @@
 #!/usr/bin/env bash
-# 蔓桥停止。按 pid 文件 + 精确命令行双重兜底。
+# 蔓桥停止：先请 guard 退，再杀 harness。
 cd "$(dirname "$0")" || exit 1
-PIDF=logs/harness.pid
+hp() { for p in $(pgrep -x python3 2>/dev/null); do cat /proc/$p/cmdline 2>/dev/null | tr '\0' ' ' | grep -q 'harness\.py' && echo $p; done; }
+gp() { for p in $(pgrep -x bash 2>/dev/null); do cat /proc/$p/cmdline 2>/dev/null | tr '\0' ' ' | grep -q 'guard\.sh' && echo $p; done; }
+: > logs/guard.stop
 KILLED=0
-
-if [ -f "$PIDF" ]; then
-  P=$(cat "$PIDF" 2>/dev/null)
-  if [ -n "$P" ] && kill -0 "$P" 2>/dev/null; then
-    kill "$P" 2>/dev/null && KILLED=1
-  fi
-  rm -f "$PIDF"
-fi
-
-# 兜底：只杀「命令行含 harness.py 且是 python」的进程，不误伤带这串字的脚本
-for p in $(pgrep -f 'python3 .*harness\.py' 2>/dev/null); do
-  kill "$p" 2>/dev/null && KILLED=1
-done
-
-# 等它真死
-for i in 1 2 3 4 5 6 7 8 9 10; do
-  sleep 0.2
-  pgrep -f 'python3 .*harness\.py' >/dev/null 2>&1 || break
-done
-
-if [ "$KILLED" = "1" ]; then echo "stopped"; else echo "(本来就沒在跑)"; fi
+for p in $(gp); do kill "$p" 2>/dev/null && KILLED=1; done
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 0.2; [ -z "$(gp)" ] && break; done
+for p in $(gp); do kill -9 "$p" 2>/dev/null; done
+rm -f logs/guard.pid
+for p in $(cat logs/harness.pid 2>/dev/null) $(hp); do kill "$p" 2>/dev/null && KILLED=1; done
+rm -f logs/harness.pid
+for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do sleep 0.2; [ -z "$(hp)" ] && break; done
+[ -n "$(hp)" ] && pkill -9 -f 'python3 .*harness\.py' 2>/dev/null
+if [ "$KILLED" = "1" ]; then echo "stopped"; else echo "(本来就没在跑)"; fi
