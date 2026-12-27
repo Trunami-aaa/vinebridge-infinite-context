@@ -100,6 +100,11 @@ def make_cfg(mode, port, plugins):
     c["critic"]["skill_states"] = {"tone": True, "bone": True}
     c["plugins"] = plugins
     c["log_stdout"] = False
+    # 自测只测「四段」本身，路由要关掉（不然会按 provider 去打真上游）
+    c.setdefault("router", {})["enabled"] = False
+    # 也别让 model_catalog 把请求带去真供应商（自测要零外部依赖）
+    c["model_catalog"] = []
+    c["providers"] = []
     p = os.path.join(LOGS, "cfg-%s-%d.json" % (mode, port))
     json.dump(c, open(p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
     return p
