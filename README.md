@@ -314,3 +314,13 @@ MIT。独立进程，不链接任何 GPL 代码。
 - **[Operit](https://github.com/AAswordman/Operit)** —— 实测用的 Android agent 平台。这里的坑大半是它的
 - **luyi / mem_anvil** —— 默认记忆后端
 - 每一个把「模型不听话」当工程问题、而不是玄学问题的人
+
+---
+
+## 赞助 / Sponsor
+
+如果这个项目帮你省了点事，欢迎请作者喝杯水：
+
+![赞助码](assets/sponsor.png)
+
+（微信支付）
